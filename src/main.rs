@@ -3,6 +3,7 @@
 mod packages;
 mod packs;
 mod server;
+mod vendors;
 
 fn main() {
     if let Err(error) = server::run() {

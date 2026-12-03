@@ -156,6 +156,7 @@ pub enum Source {
     FlStudio,
     WinGet(String),
     Brew(String),
+    Vendor(crate::vendors::Vendor),
     Pack(crate::packs::Pack),
 }
 
@@ -221,6 +222,7 @@ pub fn builtins() -> Vec<Item> {
             source,
             status: Err("Vérification en cours".into()),
         })
+        .chain(crate::vendors::items())
         .collect()
 }
 
@@ -331,6 +333,7 @@ pub fn status(item: &Source) -> Result<Status> {
         }
         Source::WinGet(id) => winget_status(id),
         Source::Brew(id) => brew_status(id),
+        Source::Vendor(vendor) => Ok(crate::vendors::status(*vendor)),
         Source::Pack(pack) => crate::packs::status(pack),
     }
 }
@@ -361,6 +364,12 @@ pub fn execute(item: &Source, action: Action) -> Result<()> {
             winget(command, &args)?;
         }
         Source::Brew(id) => brew_execute(id, action)?,
+        Source::Vendor(vendor) if action == Action::Install => {
+            crate::vendors::open_installer(*vendor)?
+        }
+        Source::Vendor(_) => {
+            return Err("Utilise l’outil de l’éditeur pour cette opération.".into());
+        }
         Source::Pack(pack) => crate::packs::execute(pack, action)?,
     }
     Ok(())

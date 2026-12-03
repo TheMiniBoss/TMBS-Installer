@@ -36,13 +36,23 @@ struct Card<'a> {
     error: Option<&'a str>,
     actions: Vec<&'static str>,
     local_pack: bool,
+    vendor: Option<&'a str>,
+    vendor_note: Option<&'a str>,
 }
 
 impl<'a> From<&'a Item> for Card<'a> {
     fn from(item: &'a Item) -> Self {
         let local_pack = matches!(&item.source, Source::Pack(pack) if pack.url.is_none());
+        let vendor = match item.source {
+            Source::Vendor(vendor) => Some(vendor),
+            _ => None,
+        };
         let mut actions = Vec::new();
-        if let Ok(status) = &item.status {
+        if let Some(vendor) = vendor {
+            if vendor.local_installer {
+                actions.push("install");
+            }
+        } else if let Ok(status) = &item.status {
             if status.installed.is_some() {
                 if status.update {
                     actions.push("update");
@@ -62,6 +72,8 @@ impl<'a> From<&'a Item> for Card<'a> {
             error: item.status.as_ref().err().map(String::as_str),
             actions,
             local_pack,
+            vendor: vendor.map(|vendor| vendor.url),
+            vendor_note: vendor.map(|vendor| vendor.note),
         }
     }
 }
