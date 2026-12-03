@@ -62,3 +62,10 @@ cargo test --locked
 cargo run --locked
 cargo build --release --locked
 ```
+
+
+## Plugins distribués par leurs éditeurs
+
+La liste VST inclut DJM Filter, Fresh Air, GClip, Heatwave, Kickstart 2, Kilohearts, LABS, OTT, Serum, Serum 2, Serum FX, ShaperBox 3, SPAN, Splice Bridge, STFU, Vital et Youlean Loudness Meter 2 Free. **Page de téléchargement** ouvre la source du plugin. Lorsque le format le permet, **Ouvrir un installateur** ouvre un fichier local sur Windows (`.exe`, `.msi`) ou macOS (`.pkg`, `.mpkg`, `.dmg`).
+
+La détection consulte les dossiers de plugins standards. Les versions, les mises à jour et les désinstallations se gèrent avec l’éditeur. Pour Kilohearts, utilise Kilohearts Installer. Pour Splice Bridge, utilise Splice Desktop.
