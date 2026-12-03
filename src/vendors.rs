@@ -1,6 +1,188 @@
 use crate::packages::{self, Item, Result, Source, Status};
 use std::path::{Path, PathBuf};
 
+pub fn supports_download(vendor: Vendor) -> bool {
+    matches!(vendor.name, "OTT" | "SPAN")
+}
+
+struct Release {
+    version: String,
+    url: String,
+}
+
+fn hrefs(html: &str) -> impl Iterator<Item = &str> {
+    html.split("href=").skip(1).filter_map(|field| {
+        let quote = field.chars().next()?;
+        if !matches!(quote, '\'' | '"') {
+            return None;
+        }
+        field[1..].split(quote).next()
+    })
+}
+
+fn compact_version(digits: &str) -> Option<String> {
+    if digits.len() < 3 || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let (major, minor) = digits.split_at(1);
+    // Vendors conventionally publish 3.24 for SPAN and 1.37 for OTT.
+    Some(format!("{major}.{minor}"))
+}
+
+fn release_from_page(vendor: Vendor, html: &str, mac: bool) -> Option<Release> {
+    if vendor.name == "SPAN" {
+        let suffix = if mac {
+            "_Mac_AU_AAX_VST_setup.dmg"
+        } else {
+            "_Win32_64_VST_VST3_AAX_setup.exe"
+        };
+        hrefs(html).find_map(|href| {
+            let path = href.strip_prefix("https://www.voxengo.com").unwrap_or(href);
+            let digits = path
+                .strip_prefix("/files/VoxengoSPAN_")?
+                .strip_suffix(suffix)?;
+            Some(Release {
+                version: compact_version(digits)?,
+                url: format!("https://www.voxengo.com{path}"),
+            })
+        })
+    } else {
+        let extension = if mac { ".dmg" } else { ".exe" };
+        html.split("</tr>").find_map(|row| {
+            let (_, filename) = row.split_once("Install_Xfer_OTT_")?;
+            let digits = filename.split_once(extension)?.0;
+            let path = hrefs(row).find_map(|href| {
+                let path = href.strip_prefix("https://xferrecords.com").unwrap_or(href);
+                let id = path
+                    .strip_prefix("/product_downloads/")?
+                    .strip_suffix("/freeware")?;
+                (!id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit())).then_some(path)
+            })?;
+            Some(Release {
+                version: compact_version(digits)?,
+                url: format!("https://xferrecords.com{path}"),
+            })
+        })
+    }
+}
+
+fn release(vendor: Vendor) -> Result<Release> {
+    let source = if vendor.name == "OTT" {
+        "https://xferrecords.com/freeware/index.html"
+    } else {
+        vendor.url
+    };
+    let html = crate::packs::download(source, "4194304", "15", None)?;
+    release_from_page(vendor, &html, cfg!(target_os = "macos")).ok_or_else(|| {
+        format!(
+            "Le téléchargement officiel de {} n’a pas pu être identifié.",
+            vendor.name
+        )
+    })
+}
+
+fn installed_version(plugin: &Path) -> Option<String> {
+    let contents = plugin.join("Contents");
+    let raw = if cfg!(target_os = "macos") {
+        let mut command = std::process::Command::new("/usr/libexec/PlistBuddy");
+        command
+            .args(["-c", "Print :CFBundleShortVersionString"])
+            .arg(contents.join("Info.plist"));
+        packages::output(command).ok()
+    } else {
+        let binary = if plugin.is_dir() {
+            contents.join("x86_64-win").join(plugin.file_name()?)
+        } else {
+            plugin.to_path_buf()
+        };
+        packages::power(
+            "$v = (Get-Item -LiteralPath $env:TMBS_BINARY).VersionInfo; $v.ProductVersion; $v.FileVersion",
+            &[("TMBS_BINARY", binary.to_str()?)],
+        ).ok()
+    };
+    raw.as_deref()
+        .and_then(|value| {
+            value.lines().find_map(|line| {
+                let version = line.trim();
+                crate::packs::numeric_version(version).map(|_| version.to_owned())
+            })
+        })
+        .or_else(|| {
+            let file = std::fs::read(contents.join("Resources/moduleinfo.json")).ok()?;
+            let info: serde_json::Value = serde_json::from_slice(&file).ok()?;
+            let version = info["Version"].as_str()?;
+            crate::packs::numeric_version(version).map(|_| version.to_owned())
+        })
+}
+
+pub fn download_installer(vendor: Vendor) -> Result<()> {
+    let release = release(vendor)?;
+    let stage = crate::packs::Stage::new()?;
+    let suffix = if cfg!(target_os = "macos") {
+        "dmg"
+    } else {
+        "exe"
+    };
+    let name = format!("{}-{}.{}", vendor.name, release.version, suffix);
+    let partial = stage.0.join(&name);
+    crate::packs::download(&release.url, "268435456", "180", Some(&partial))?;
+    let folder = crate::packs::root()?.join("Installateurs");
+    std::fs::create_dir_all(&folder).map_err(crate::packs::display)?;
+    let file = folder.join(name);
+    std::fs::rename(partial, &file).map_err(crate::packs::display)?;
+    let path = file.to_str().ok_or("Chemin de l’installateur invalide.")?;
+    if cfg!(target_os = "macos") {
+        let mut quarantine = std::process::Command::new("/usr/bin/xattr");
+        quarantine
+            .args([
+                "-w",
+                "com.apple.quarantine",
+                "0081;00000000;TMBS Installer;",
+            ])
+            .arg(&file);
+        packages::output(quarantine)?;
+        let mut open = std::process::Command::new("/usr/bin/open");
+        open.arg(&file);
+        packages::output(open)?;
+    } else {
+        packages::power(
+            r#"
+$file = $env:TMBS_INSTALLER
+Set-Content -LiteralPath $file -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3"
+$p = Start-Process -FilePath $file -Wait -PassThru
+if ($p.ExitCode -notin 0,3010,1641) { throw "Installateur : code $($p.ExitCode)." }
+"#,
+            &[("TMBS_INSTALLER", path)],
+        )?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolves_only_platform_specific_official_assets() {
+        let ott = *PLUGINS.iter().find(|vendor| vendor.name == "OTT").unwrap();
+        let html = r#"<tr><td>Install_Xfer_OTT_137.dmg</td><a href="/product_downloads/24/freeware">Download</a></tr>
+                     <tr><td>Install_Xfer_OTT_138.exe</td><a href="https://elsewhere.test/product_downloads/99/freeware">Other</a><a href="/product_downloads/25/freeware">Download</a></tr>"#;
+        assert_eq!(release_from_page(ott, html, true).unwrap().version, "1.37");
+        assert_eq!(
+            release_from_page(ott, html, false).unwrap().url,
+            "https://xferrecords.com/product_downloads/25/freeware"
+        );
+        let span = *PLUGINS.iter().find(|vendor| vendor.name == "SPAN").unwrap();
+        let html =
+            r#"<a href="/files/VoxengoSPAN_324_Win32_64_VST_VST3_AAX_setup.exe">Download</a>"#;
+        assert_eq!(
+            release_from_page(span, html, false).unwrap().version,
+            "3.24"
+        );
+        assert!(release_from_page(span, html, true).is_none());
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Vendor {
     pub name: &'static str,
@@ -63,7 +245,7 @@ const PLUGINS: &[Vendor] = &[
     Vendor {
         name: "OTT",
         url: "https://xferrecords.com/freeware",
-        note: "Installeurs Windows et Mac sur la page freeware de Xfer.",
+        note: "Xfer signale un changement d’identifiant VST3 après les versions 1.33 et 1.34 qui peut affecter les anciens projets.",
         binaries: &["OTT", "OTT_x64"],
         local_installer: true,
     },
@@ -136,19 +318,35 @@ pub fn items() -> impl Iterator<Item = Item> {
     PLUGINS.iter().map(|vendor| Item {
         name: vendor.name.into(),
         category: "VST",
-        source: Source::Vendor(*vendor),
+        source: if cfg!(target_os = "macos") && vendor.name == "Youlean Loudness Meter 2 Free" {
+            Source::Brew("youlean-loudness-meter".into())
+        } else {
+            Source::Vendor(*vendor)
+        },
         status: Ok(Status::default()),
     })
 }
 
 pub fn status(vendor: Vendor) -> Status {
-    let found = !vendor.binaries.is_empty()
-        && folders()
-            .iter()
-            .any(|folder| contains_plugin(folder, vendor.binaries, 2));
+    let installed = (!vendor.binaries.is_empty())
+        .then(|| {
+            folders()
+                .iter()
+                .find_map(|folder| find_plugin(folder, vendor.binaries, 2))
+        })
+        .flatten()
+        .map(|plugin| installed_version(&plugin).unwrap_or_else(|| "Version non vérifiée".into()));
+    let available = supports_download(vendor)
+        .then(|| release(vendor).ok().map(|release| release.version))
+        .flatten();
+    let update = installed
+        .as_deref()
+        .zip(available.as_deref())
+        .is_some_and(|(installed, available)| packages::newer(available, installed));
     Status {
-        installed: found.then(|| "Version non vérifiée".into()),
-        ..Status::default()
+        installed,
+        available,
+        update,
     }
 }
 
@@ -177,11 +375,8 @@ fn folders() -> Vec<PathBuf> {
     folders
 }
 
-fn contains_plugin(folder: &Path, names: &[&str], depth: usize) -> bool {
-    let Ok(entries) = std::fs::read_dir(folder) else {
-        return false;
-    };
-    entries.flatten().any(|entry| {
+fn find_plugin(folder: &Path, names: &[&str], depth: usize) -> Option<PathBuf> {
+    std::fs::read_dir(folder).ok()?.flatten().find_map(|entry| {
         let path = entry.path();
         let kind = path
             .extension()
@@ -191,14 +386,16 @@ fn contains_plugin(folder: &Path, names: &[&str], depth: usize) -> bool {
             .iter()
             .any(|ext| ext.eq_ignore_ascii_case(kind))
         {
-            return path
+            let matched = path
                 .file_stem()
                 .and_then(|stem| stem.to_str())
                 .is_some_and(|stem| names.iter().any(|name| name.eq_ignore_ascii_case(stem)));
+            return matched.then_some(path);
         }
-        depth > 0
-            && entry.file_type().is_ok_and(|kind| kind.is_dir())
-            && contains_plugin(&path, names, depth - 1)
+        if depth > 0 && entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            return find_plugin(&path, names, depth - 1);
+        }
+        None
     })
 }
 

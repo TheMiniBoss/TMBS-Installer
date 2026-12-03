@@ -50,6 +50,20 @@ impl<'a> From<&'a Item> for Card<'a> {
         };
         let mut actions = Vec::new();
         if let Some(vendor) = vendor {
+            if let Ok(status) = &item.status {
+                if status.update {
+                    actions.push("update");
+                } else if status.available.is_some()
+                    && (status.installed.is_none()
+                        || status
+                            .installed
+                            .as_deref()
+                            .is_some_and(|v| packs::numeric_version(v).is_none()))
+                    && crate::vendors::supports_download(vendor)
+                {
+                    actions.push("download");
+                }
+            }
             if vendor.local_installer {
                 actions.push("install");
             }
@@ -385,7 +399,7 @@ fn post(
         .and_then(|route| route.split_once('/'))
         .ok_or("Action inconnue.")?;
     let action_value = match action {
-        "install" => Action::Install,
+        "install" | "download" => Action::Install,
         "update" => Action::Update,
         "remove" => Action::Remove,
         _ => return Err("Action inconnue.".into()),
@@ -398,7 +412,9 @@ fn post(
     if !Card::from(&item).actions.contains(&action) {
         return Err("Cette action ne correspond plus à l’état du paquet.".into());
     }
-    if let Source::Vendor(vendor) = item.source {
+    if let Source::Vendor(vendor) = item.source
+        && action == "install"
+    {
         if state.installer_picker_open {
             return Err("Le sélecteur d’installateur est déjà ouvert.".into());
         }
@@ -419,8 +435,17 @@ fn post(
     state.busy = Some(format!("{} · {}…", item.name, action_value.label()));
     let shared = shared.clone();
     thread::spawn(move || {
-        let result = packages::execute(&item.source, action_value);
+        let result = match item.source {
+            Source::Vendor(vendor) => crate::vendors::download_installer(vendor),
+            _ => packages::execute(&item.source, action_value),
+        };
         let message = match result {
+            Ok(()) if cfg!(target_os = "macos") && matches!(item.source, Source::Vendor(_)) => {
+                format!(
+                    "{} · ouvre le paquet dans l’image disque, puis actualise le catalogue après installation.",
+                    item.name
+                )
+            }
             Ok(()) => format!("{} · opération terminée.", item.name),
             Err(error) => format!("{} · {error}", item.name),
         };

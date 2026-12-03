@@ -75,7 +75,7 @@ fn brew_status(id: &str) -> Result<Status> {
     })
 }
 
-fn newer(latest: &str, installed: &str) -> bool {
+pub fn newer(latest: &str, installed: &str) -> bool {
     let a = crate::packs::numeric_version(latest.split(',').next().unwrap_or(latest));
     let b = crate::packs::numeric_version(installed.split(',').next().unwrap_or(installed));
     matches!((a, b), (Some(a), Some(b)) if a > b)
