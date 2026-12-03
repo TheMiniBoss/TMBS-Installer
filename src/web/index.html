@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TMBS Installer</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="mark" aria-hidden="true">T</span> TMBS Installer</div>
+    <div class="top-actions">
+      <span id="platform" class="platform"></span>
+      <button id="quit" type="button">Quitter</button>
+    </div>
+  </header>
+  <main>
+    <section class="intro">
+      <div>
+        <h1>Studio</h1>
+        <p>Applications, plugins et samples au même endroit.</p>
+      </div>
+      <div class="actions">
+        <button id="refresh" type="button">Vérifier les mises à jour</button>
+        <button id="import" class="primary" type="button">Importer un ZIP</button>
+      </div>
+    </section>
+    <div class="toolbar">
+      <nav aria-label="Filtres du catalogue">
+        <button class="filter selected" data-filter="all" aria-pressed="true">Tout</button>
+        <button class="filter" data-filter="apps" aria-pressed="false">Applications</button>
+        <button class="filter" data-filter="VST" aria-pressed="false">VST</button>
+        <button class="filter" data-filter="Sample pack" aria-pressed="false">Sample packs</button>
+        <button class="filter" data-filter="updates" aria-pressed="false">Mises à jour <span id="count"></span></button>
+      </nav>
+      <input id="search" type="search" placeholder="Rechercher" aria-label="Rechercher dans le catalogue">
+    </div>
+    <p id="status" role="status">Recherche des versions…</p>
+    <p id="notice" role="alert" hidden></p>
+    <section id="items" class="cards" aria-label="Catalogue"></section>
+    <footer>
+      <button id="packs-folder" type="button">Dossier des samples</button>
+      <button id="catalog-folder" type="button">Dossier du catalogue</button>
+      <a id="help" href="https://github.com/TheMiniBoss/TMBS-Installer#readme" target="_blank" rel="noopener noreferrer">Aide</a>
+    </footer>
+    <input id="zip" type="file" accept=".zip,application/zip" hidden>
+  </main>
+</body>
+</html>
