@@ -49,14 +49,23 @@ function render() {
     card.append(
       node("span", item.update ? item.category + " · Mise à jour disponible" : item.category, item.update ? "kind update" : "kind"),
       node("h2", item.name),
-      node("p", item.error || (item.installed
+      node("p", item.vendor
+        ? (item.installed ? "Détecté dans un dossier de plugins standard. " : "") + item.vendor_note
+        : item.error || (item.installed
         ? "Installé · " + item.installed + (item.update ? " → " + item.available : !item.available && item.category === "DAW" && platform === "Windows" ? " · Version en ligne indisponible" : "")
         : "Disponible" + (item.available ? " · " + item.available : "")))
     );
     const actions = node("div", "", "actions");
+    if (item.vendor) {
+      const link = node("a", "Page de téléchargement", "vendor-link");
+      link.href = item.vendor;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      actions.append(link);
+    }
     const key = revision + "/" + index;
     for (const action of item.actions) {
-      actions.append(control(labels[action], () => {
+      actions.append(control(item.vendor ? "Ouvrir un installateur" : labels[action], () => {
         if (action === "remove") {
           const note = item.category === "Sample pack" ? " Les fichiers seront déplacés dans Packs archivés." : "";
           if (!window.confirm("Désinstaller " + item.name + " ?" + note)) return;
