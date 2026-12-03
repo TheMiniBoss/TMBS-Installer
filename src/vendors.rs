@@ -209,6 +209,7 @@ pub fn open_installer(vendor: Vendor) -> Result<()> {
     if cfg!(target_os = "macos") {
         let mut picker = std::process::Command::new("/usr/bin/osascript");
         picker.args(["-e", r#"on run argv
+    activate
     try
         return POSIX path of (choose file with prompt ("Sélectionne l’installateur officiel de " & item 1 of argv))
     on error number -128
@@ -239,15 +240,24 @@ $picker = New-Object Windows.Forms.OpenFileDialog
 $picker.Title = "Sélectionne l’installateur officiel de $env:TMBS_VENDOR"
 $picker.Filter = 'Installateurs Windows (*.exe;*.msi)|*.exe;*.msi'
 $picker.CheckFileExists = $true
+$owner = New-Object Windows.Forms.Form
+$owner.TopMost = $true
+$owner.ShowInTaskbar = $false
+$owner.Opacity = 0
+$owner.StartPosition = 'CenterScreen'
 try {
-    if ($picker.ShowDialog() -ne 'OK') { return }
+    $owner.Show()
+    $owner.Activate()
+    $picker.InitialDirectory = [Environment]::GetFolderPath('UserProfile') + '\Downloads'
+    if ($picker.ShowDialog($owner) -ne 'OK') { return }
     $file = $picker.FileName
     if ([IO.Path]::GetExtension($file) -notin '.exe','.msi') { throw 'Choisis un installateur EXE ou MSI.' }
-    $answer = [Windows.Forms.MessageBox]::Show("Ouvrir cet installateur ? $file", 'TMBS Installer', 'YesNo')
+    $answer = [Windows.Forms.MessageBox]::Show($owner, "Ouvrir cet installateur ? $file", 'TMBS Installer', 'YesNo')
     if ($answer -ne 'Yes') { return }
-    Start-Process -FilePath $file -Wait
+    Start-Process -FilePath $file
 } finally {
     $picker.Dispose()
+    $owner.Dispose()
 }
 "#,
             &[("TMBS_VENDOR", vendor.name)],

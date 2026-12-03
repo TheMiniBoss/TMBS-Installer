@@ -364,9 +364,6 @@ pub fn execute(item: &Source, action: Action) -> Result<()> {
             winget(command, &args)?;
         }
         Source::Brew(id) => brew_execute(id, action)?,
-        Source::Vendor(vendor) if action == Action::Install => {
-            crate::vendors::open_installer(*vendor)?
-        }
         Source::Vendor(_) => {
             return Err("Utilise l’outil de l’éditeur pour cette opération.".into());
         }

@@ -20,6 +20,7 @@ struct State {
     items: Vec<Item>,
     revision: usize,
     busy: Option<String>,
+    installer_picker_open: bool,
     message: String,
     notice: Option<String>,
 }
@@ -160,6 +161,7 @@ pub fn run() -> Result<()> {
         items: packages::builtins(),
         revision: 0,
         busy: Some("Recherche des versions…".into()),
+        installer_picker_open: false,
         message: String::new(),
         notice: None,
     }));
@@ -395,6 +397,24 @@ fn post(
         .clone();
     if !Card::from(&item).actions.contains(&action) {
         return Err("Cette action ne correspond plus à l’état du paquet.".into());
+    }
+    if let Source::Vendor(vendor) = item.source {
+        if state.installer_picker_open {
+            return Err("Le sélecteur d’installateur est déjà ouvert.".into());
+        }
+        state.installer_picker_open = true;
+        state.message = format!("Sélecteur d’installateur · {}", item.name);
+        let shared = shared.clone();
+        thread::spawn(move || {
+            let result = crate::vendors::open_installer(vendor);
+            let mut state = shared.lock().unwrap();
+            state.installer_picker_open = false;
+            state.message = match result {
+                Ok(()) => "Sélecteur fermé. Après installation, actualise le catalogue.".into(),
+                Err(error) => format!("{} · {error}", item.name),
+            };
+        });
+        return Ok(());
     }
     state.busy = Some(format!("{} · {}…", item.name, action_value.label()));
     let shared = shared.clone();
