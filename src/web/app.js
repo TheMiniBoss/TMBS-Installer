@@ -4,7 +4,7 @@ const byId = (id) => document.getElementById(id);
 const zip = byId("zip");
 const cards = byId("items");
 const filters = [...document.querySelectorAll(".filter")];
-const labels = { install: "Installer", update: "Mettre à jour", remove: "Désinstaller" };
+const labels = { install: "Installer", update: "Mettre à jour", remove: "Désinstaller", download: "Télécharger et ouvrir" };
 let current;
 let previous = "";
 let filter = "all";
@@ -50,7 +50,9 @@ function render() {
       node("span", item.update ? item.category + " · Mise à jour disponible" : item.category, item.update ? "kind update" : "kind"),
       node("h2", item.name),
       node("p", item.vendor
-        ? (item.installed ? "Détecté dans un dossier de plugins standard. " : "") + item.vendor_note
+        ? (item.installed ? "Installé · " + item.installed + ". " : "")
+          + (item.available ? "Version éditeur · " + item.available + ". " : "")
+          + item.vendor_note
         : item.error || (item.installed
         ? "Installé · " + item.installed + (item.update ? " → " + item.available : !item.available && item.category === "DAW" && platform === "Windows" ? " · Version en ligne indisponible" : "")
         : "Disponible" + (item.available ? " · " + item.available : "")))
@@ -65,7 +67,7 @@ function render() {
     }
     const key = revision + "/" + index;
     for (const action of item.actions) {
-      actions.append(control(item.vendor ? "Ouvrir un installateur" : labels[action], () => {
+      actions.append(control(item.vendor && action === "install" ? "Ouvrir un installateur" : labels[action], () => {
         if (action === "remove") {
           const note = item.category === "Sample pack" ? " Les fichiers seront déplacés dans Packs archivés." : "";
           if (!window.confirm("Désinstaller " + item.name + " ?" + note)) return;
